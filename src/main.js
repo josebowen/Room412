@@ -1,5 +1,5 @@
 // Room 412: state machine, bedside monitor, panels, camera and test hook.
-import { EF } from './effort.js';
+import { EF } from './effort.js'; import { FU } from './followup.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -90,7 +90,7 @@ const tmp = new THREE.Vector3();
 function layout() {
   if (body.dataset.state === 'title') return phone ? { ox: 0, oy: H * 0.16 } : { ox: -W * 0.18, oy: 0 };
   if (phone) { const top = 40 + (W - 16) * 0.5625 + 10, bot = H * 0.55; return { ox: 0, oy: H / 2 - (top + bot) / 2 }; }
-  const pw = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pw')) || 452, free = W - pw - 40;
+  const pw = ($('#panel') && $('#panel').offsetWidth) || Math.min(600, Math.max(440, W * 0.34)), free = W - pw - 40;
   return { ox: (pw + 40) / 2 - free * (S.view === 'face' ? 0.12 : 0.1), oy: -H * (S.view === 'face' ? 0.1 : 0.08) };
 }
 function setView(n, snap) { S.view = n; rig.uy = rig.up = 0; document.querySelectorAll('#views .chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === n))); if (snap || reduce) updateRig(1, true); }
@@ -221,7 +221,15 @@ function logText() {
   S.log.forEach((L, r) => { if (!L || !L.verdict) return; const R = ROUNDS[r]; lines.push(`${R.time}. Flagged: ${L.flags.length ? L.flags.map((i) => fill(R.cues[i].t, p)).join('; ') : 'nothing'}. My MEWS: ${L.shown ? 'shown to me' : sumScores(L.scores)} (table gives ${A[r].total}). Action: ${ACTION_SHORT[L.action]}. Main reason: ${WHYS.find((x) => x.k === L.why).t}. Confidence: ${CONF[L.conf]}.${L.note ? ' Note: ' + L.note : ''}`); });
   lines.push(S.calledBy === 'charge' ? 'Rapid response was called by the charge nurse at 14:00.' : `I called rapid response at ${ROUNDS[S.called].time}.`);
   { const t = EF.text(); if (t) lines.push(t); }
+  lines.push(FU.text(followQ()));
   return lines.join('\n');
+}
+function followQ() {
+  const items = [];
+  S.log.forEach((L, r) => { if (!L || !L.verdict) return; const R = ROUNDS[r], miss = R.cues.findIndex((c, i) => c.flag && !L.flags.includes(i));
+    items.push({ topic: `${R.time}. What to do`, said: `${ACTION_SHORT[L.action]}, going mostly by ${WHYS.find((x) => x.k === L.why).t.toLowerCase()}`, ok: L.verdict !== 'below' && L.verdict !== 'unsupported', conf: L.conf ? L.conf - 1 : undefined });
+    if (miss >= 0) items.push({ topic: `${R.time}. ${fill(R.cues[miss].t, P())}`, said: 'You did not flag it', ok: false }); });
+  return FU.build(items, 'You have one sentence for the next nurse about this patient. What is it, and which finding is it based on?');
 }
 function vThinking() {
   const plan = PLANS.find((x) => x.k === S.plan), count = {};
@@ -267,10 +275,10 @@ function chartSvg() {
   const pts = ROUNDS.map((r, i) => [X(TIMES[i]), Y(A[i].total)]), c = S.called;
   const seg = (a, b, dash) => `<polyline points="${pts.slice(a, b + 1).map((p) => p.join(',')).join(' ')}" fill="none" stroke="#7fe3d4" stroke-width="2.5" ${dash ? 'stroke-dasharray="5 5" opacity=".6"' : ''}/>`;
   return `<svg id="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="MEWS at each round: ${ROUNDS.map((r, i) => r.time + ' ' + A[i].total).join(', ')}. You called at ${ROUNDS[c].time}.">
-    ${[0, 3, 5, 8].map((m) => `<line x1="${x0}" x2="${x1}" y1="${Y(m)}" y2="${Y(m)}" stroke="${m === 5 ? '#ff7b6b' : m === 3 ? '#ffd27a' : 'rgba(150,225,215,.2)'}" stroke-width="1" ${m === 3 || m === 5 ? 'stroke-dasharray="3 4"' : ''}/><text x="${x0 - 8}" y="${Y(m) + 4}" text-anchor="end" font-size="11" fill="#a8c5c4">${m}</text>`).join('')}
-    <text x="${x0 + 4}" y="${Y(5) - 5}" font-size="10.5" fill="#ff7b6b">5 or more: call rapid response</text><text x="${x0 + 4}" y="${Y(3) - 5}" font-size="10.5" fill="#ffd27a">3 or 4: tell the charge nurse</text>
+    ${[0, 3, 5, 8].map((m) => `<line x1="${x0}" x2="${x1}" y1="${Y(m)}" y2="${Y(m)}" stroke="${m === 5 ? '#ff7b6b' : m === 3 ? '#ffd27a' : 'rgba(150,225,215,.2)'}" stroke-width="1" ${m === 3 || m === 5 ? 'stroke-dasharray="3 4"' : ''}/><text x="${x0 - 8}" y="${Y(m) + 4}" text-anchor="end" font-size="13" fill="#a8c5c4">${m}</text>`).join('')}
+    <text x="${x0 + 4}" y="${Y(5) - 5}" font-size="13" fill="#ff7b6b">5 or more: call rapid response</text><text x="${x0 + 4}" y="${Y(3) - 5}" font-size="13" fill="#ffd27a">3 or 4: tell the charge nurse</text>
     ${seg(0, c)}${c < 4 ? seg(c, 4, true) : ''}
-    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i === c ? 7 : 4}" fill="${i === c ? '#fff' : '#7fe3d4'}" ${i > c ? 'opacity=".6"' : ''}/><text x="${p[0]}" y="${y0 + 18}" text-anchor="middle" font-size="11" fill="#a8c5c4">${ROUNDS[i].time}</text><text x="${p[0]}" y="${p[1] - 11}" text-anchor="middle" font-size="12" font-weight="700" fill="#eef8f7">${A[i].total}</text>`).join('')}
+    ${pts.map((p, i) => `<circle cx="${p[0]}" cy="${p[1]}" r="${i === c ? 7 : 4}" fill="${i === c ? '#fff' : '#7fe3d4'}" ${i > c ? 'opacity=".6"' : ''}/><text x="${p[0]}" y="${y0 + 18}" text-anchor="middle" font-size="13" fill="#a8c5c4">${ROUNDS[i].time}</text><text x="${p[0]}" y="${p[1] - 11}" text-anchor="middle" font-size="14" font-weight="700" fill="#eef8f7">${A[i].total}</text>`).join('')}
   </svg>`;
 }
 function vDebrief() {
@@ -286,6 +294,7 @@ function vDebrief() {
       <li><span class="mark">3</span><div><b>Take action</b><small>${acts}. SBAR: ${t.sb} of 4 parts labeled as AHRQ defines them.</small></div></li>
     </ul>
     ${vThinking()}
+    ${FU.html({ name: 'Room 412', questions: followQ(), copy: false })}
     <h3>What MEWS did not count</h3>
     <ul>
       <li>Oxygen saturation went from 97% to ${R.v.spo2}%. Urine went from 220 mL to ${R.v.urine4h} mL over 4 hours. Neither is in MEWS. ${cite('subbe')}</li>
